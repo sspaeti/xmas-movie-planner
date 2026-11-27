@@ -9,10 +9,17 @@ running() { [ -f "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; }
 case "${1:-start}" in
 start)
     if ! running; then
-        python3 -m http.server "$WEB_PORT" --bind 127.0.0.1 -d web > data/web.log 2>&1 &
+        BIND=127.0.0.1; [ "${LAN:-0}" = 1 ] && BIND=0.0.0.0
+        python3 -m http.server "$WEB_PORT" --bind "$BIND" -d web > data/web.log 2>&1 &
         echo $! > "$PID"; sleep 0.5
     fi
     echo "Movie Picker: http://localhost:$WEB_PORT"
+    if [ "${LAN:-0}" = 1 ]; then
+        ip=$( (ip -4 route get 1.1.1.1 2>/dev/null || true) | awk '{for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1)}')
+        [ -n "$ip" ] || ip=$( (hostname -I 2>/dev/null || true) | awk '{print $1}')
+        ip=${LAN_HOST:-${ip:-<this-machine-ip>}}
+        echo "For the family: http://$ip:$WEB_PORT/?token=${QUACK_TOKEN:-xmas-2026}"
+    fi
     ;;
 stop)
     if running; then kill "$(cat "$PID")"; echo "web server stopped"; fi

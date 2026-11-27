@@ -1,3 +1,4 @@
+.venv/
 .bin/
 .tools/
 data/
@@ -8,3 +9,5 @@ dbt/dbt_packages/
 *.duckdb
 *.duckdb.wal
 .env
+/upgrade
+.user.yml

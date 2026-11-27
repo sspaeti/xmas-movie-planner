@@ -1,6 +1,8 @@
 name,role,age,max_minutes,loves_genre
-Papa,parent,41,180,Action
-Mama,parent,39,150,Romance
-Lina,kid,9,110,Fantasy
-Noah,kid,6,100,Animation
+Papa,parent,42,180,Action
+Mama,parent,40,150,Romance
+Emma,kid,18,160,Drama
+Lea,kid,17,150,Comedy
+Nora,kid,16,140,Fantasy
+Mia,kid,7,100,Animation
 Grandma,grandparent,71,130,Drama

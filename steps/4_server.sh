@@ -1,27 +1,31 @@
 #!/usr/bin/env bash
 # Step 4: SERVER
 # DuckDB 2.0 speaks the Quack protocol: one DuckDB serves, many DuckDBs connect.
-# The laptop in the living room serves data/living_room.duckdb. Five family members
-# vote at the same time, each from their own DuckDB client. The triggers from step 3
+# The laptop in the living room serves data/living_room.duckdb. The whole family votes
+# at the same time, each from their own DuckDB client. The triggers from step 3
 # run on the server, so the leaderboard is always right, whoever writes.
 set -euo pipefail
-DUCKDB="${DUCKDB:-.bin/duckdb}"
+DUCKDB="${DUCKDB:-.venv/bin/duckdb}"
 QUACK_URI="${QUACK_URI:-quack:localhost:9494}"
 QUACK_TOKEN="${QUACK_TOKEN:-xmas-2026}"
 
 scripts/server.sh start
 
-# Each voter is a separate DuckDB process with its own taste. All five vote concurrently.
-vote() {  # name, SQL filter on candidates, votes to cast
+# Who is voting? Ask the server (a stateless one-off query).
+voters=$("$DUCKDB" -no-agent -noheader -list -c "
+    FROM quack_query('$QUACK_URI', 'SELECT name FROM voters ORDER BY name', token = '$QUACK_TOKEN');")
+
+# Each voter is a separate DuckDB process that casts five votes in one statement.
+vote() {
     # DuckDB uses optimistic concurrency: if two voters make the trigger update the same
     # leaderboard row in the same instant, one gets "Conflict on update" and simply retries.
-    for attempt in 1 2 3 4 5 6 7 8; do
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
         if "$DUCKDB" -no-agent -bail -c "
             ATTACH '$QUACK_URI' AS living_room (TOKEN '$QUACK_TOKEN');
             INSERT INTO living_room.votes (voter, tconst, stars)
                 SELECT '$1', tconst, 3 + (hash(tconst || '$1') % 3)::INT
-                FROM living_room.candidates WHERE $2
-                ORDER BY hash(tconst || '$1') LIMIT $3;" > "data/vote_$1.log" 2>&1; then
+                FROM living_room.candidates
+                ORDER BY hash(tconst || '$1') LIMIT 5;" > "data/vote_$1.log" 2>&1; then
             [ "$attempt" -gt 1 ] && echo "  $1 voted (after $((attempt - 1)) write conflict(s), retried)"
             return 0
         fi
@@ -29,15 +33,11 @@ vote() {  # name, SQL filter on candidates, votes to cast
     done
     echo "  $1: vote failed, see data/vote_$1.log"
 }
-echo "five voters, five DuckDB clients, all at once..."
-vote Papa    "genres LIKE '%Action%'"                                   5 &
-vote Mama    "genres LIKE '%Romance%'"                                  5 &
-vote Lina    "genres LIKE '%Fantasy%' OR genres LIKE '%Adventure%'"     5 &
-vote Noah    "genres LIKE '%Animation%' OR genres LIKE '%Family%'"      5 &
-vote Grandma "year < 1995"                                              5 &
+echo "$(echo "$voters" | wc -l) voters, each with their own DuckDB client, all at once..."
+for name in $voters; do vote "$name" & done
 wait
 
-# A sixth client reads the result. CONNECT routes the whole session to the server.
+# One more client reads the result. CONNECT routes the whole session to the server.
 "$DUCKDB" -no-agent -c "
     ATTACH '$QUACK_URI' AS living_room (TOKEN '$QUACK_TOKEN');
     CONNECT living_room;

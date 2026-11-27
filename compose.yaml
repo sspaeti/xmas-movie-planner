@@ -1,0 +1,13 @@
+# docker compose up -d --build     then open  http://<server-ip>:8000/?token=<QUACK_TOKEN>
+services:
+  xmas:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8000:8000"   # Movie Picker page
+      - "9494:9494"   # DuckDB Quack server (the page in the browser connects here)
+    environment:
+      LAN_HOST: ${LAN_HOST:-}                  # the server's IP or hostname, only used for the printed link
+      QUACK_TOKEN: ${QUACK_TOKEN:-xmas-2026}   # change it: this is the password for the vote database
+      XMAS_KEY: ${XMAS_KEY:-ho-ho-ho-change-me}
+      SHEET_ID: ${SHEET_ID:-1Dci8kYIFcTfX-QQ6yRR6MpAyxnLf751RxDgEq0jAxew}

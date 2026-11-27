@@ -1,0 +1,15 @@
+[project]
+name = "xmas-movie-planner"
+version = "1.0.0"
+description = "Every DuckDB capability in one run: a family movie planner for the Christmas break"
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "duckdb-cli==2.0.1",   # the DuckDB command line client, as a wheel
+    "duckdb==2.0.1",       # same engine version for dbt
+    "dbt-core>=1.12,<2",
+    "dbt-duckdb>=1.11",
+]
+
+[tool.uv]
+package = false

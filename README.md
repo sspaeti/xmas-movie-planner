@@ -8,8 +8,9 @@ database, an encrypted store, a pipeline engine, a terminal analytics tool and a
 make xmas
 ```
 
-One command, about 30 seconds, no Docker, no cloud account, no API key. It downloads a pinned
-DuckDB 2.0.1 into `.bin/` and leaves everything else in `data/`.
+One command, about 30 seconds, no Docker, no cloud account, no API key. The only prerequisite is
+[uv](https://docs.astral.sh/uv/): `uv sync` puts a pinned DuckDB 2.0.1 CLI and dbt into `.venv/`,
+everything else lands in `data/`.
 
 ![The Movie Picker page: DuckDB-Wasm in the browser talking to a DuckDB server](web/movie-picker.png)
 
@@ -24,10 +25,10 @@ DuckDB Swiss army knife.
 | 1 | **Find all Christmas movies** | One query joins IMDb (gzipped TSV over HTTPS), Wikidata (SPARQL), the family's Google Sheet and a local CSV | Zero-Copy | [`steps/1_zero_copy.sql`](steps/1_zero_copy.sql) |
 | 2 | **Christmas fever** | A DuckLake with one commit per December day, then time travel: Dec 1 next to Dec 24 | Lakehouse | [`steps/2_lakehouse.sql`](steps/2_lakehouse.sql) |
 | 3 | **Family voting** | Triggers keep the leaderboard and write the audit log ("Papa voted for Die Hard again!") | Reactive | [`steps/3_reactive.sql`](steps/3_reactive.sql) |
-| 4 | **Living room server** | DuckDB serves over the Quack protocol, five DuckDB clients vote at the same time | Server | [`steps/4_server.sh`](steps/4_server.sh) |
+| 4 | **Living room server** | DuckDB serves over the Quack protocol, the whole family votes at the same time, each from their own DuckDB client | Server | [`steps/4_server.sh`](steps/4_server.sh) |
 | 5 | **Movie Picker page** | DuckDB-Wasm in the browser attaches to the Quack server, no backend in between | Interactive | [`web/index.html`](web/index.html) |
 | 6 | **Private watch history** | Kids' profiles and who watched what live in an AES-256 encrypted DuckDB file | Secure | [`steps/6_secure.sql`](steps/6_secure.sql) |
-| 7 | **Nightly refresh** | Export to Parquet, then dbt v2 builds and tests a "Christmas score" per film | Pipeline | [`steps/7_pipeline.sh`](steps/7_pipeline.sh), [`dbt/`](dbt/) |
+| 7 | **Nightly refresh** | Export to Parquet, then dbt builds and tests a "Christmas score" per film | Pipeline | [`steps/7_pipeline.sh`](steps/7_pipeline.sh), [`dbt/`](dbt/) |
 | 8 | **Is Die Hard a Christmas movie?** | `SUMMARIZE` and `bar()` charts in the terminal settle it with data | Lightweight | [`steps/8_lightweight.sql`](steps/8_lightweight.sql) |
 | 9 | **Rudolph picks** | One table and one SQL function for an AI agent, in DuckDB's agent mode | Agent | [`steps/9_agent.sql`](steps/9_agent.sql), [`AGENTS.md`](AGENTS.md) |
 | 🎁 | **The holiday schedule** | Dec 24 to Jan 6 in one query: no repeats, mixed genres, short films on school nights | Lightweight | [`steps/10_bonus_schedule.sql`](steps/10_bonus_schedule.sql) |
@@ -66,7 +67,7 @@ graph LR
     LR --> S["4 · Quack server"]
     S <--> C1[DuckDB CLI clients]
     S <--> W["5 · DuckDB-Wasm<br/>in the browser"]
-    P --> PQ[Parquet] --> DBT["7 · dbt v2"] --> M[(marts.duckdb)]
+    P --> PQ[Parquet] --> DBT["7 · dbt"] --> M[(marts.duckdb)]
     M --> T["8 · terminal charts"]
     M --> A["9 · rudolph_picks()"]
     S --> A
@@ -100,11 +101,47 @@ plus the "suspects"); all other movies can reach 60 points at most.
 
 ## Requirements
 
-- Linux or macOS, `make`, `bash`, `curl`, `tar`, `python3` (only to serve the static page)
+- Linux or macOS with [uv](https://docs.astral.sh/uv/), `make`, `bash`, `curl` and `python3` (only to serve the static page)
 - Internet access for step 1 (IMDb and Wikidata) and for the browser page (DuckDB-Wasm from a CDN, posters from Wikipedia)
-- Optional: [dbt v2](https://docs.getdbt.com/docs/local/install-dbt?version=2) for step 7. Run `make xmas-install-dbt` to
-  install it into `.tools/dbt`, then `make xmas-7 DBT=.tools/dbt/bin/dbt`. Without dbt, step 7 runs the same models
-  with plain DuckDB ([`scripts/run_models.sh`](scripts/run_models.sh)), without tests or lineage.
+
+`pyproject.toml` pins `duckdb-cli==2.0.1` (the DuckDB command line client as a Python wheel), `duckdb==2.0.1`,
+`dbt-core` and `dbt-duckdb`. To use your own DuckDB instead: `make xmas DUCKDB=duckdb` (2.0.1 or newer).
+
+## Share it with the family
+
+By default everything listens on `localhost`. To let phones and tablets on the home network vote:
+
+```sh
+make xmas-lan        # same as: make xmas LAN=1
+# For the family: http://192.168.1.200:8000/?token=xmas-2026
+```
+
+`LAN=1` makes the Quack server listen on all interfaces over plain HTTP and the page attach with
+`DISABLE_SSL true`. Set your own `QUACK_TOKEN=…`; it travels in the link.
+
+**On a home server or NAS** (Unraid, UGREEN, Synology, anything with Docker):
+
+```sh
+git clone <this repo> && cd xmas-movie-planner
+LAN_HOST=192.168.1.50 QUACK_TOKEN=pick-your-own docker compose up -d --build
+docker compose logs -f     # prints the link once all steps ran
+```
+
+The container runs `make xmas LAN=1` on start and then keeps the page (port 8000) and the Quack
+server (port 9494) up. FreeBSD has no official DuckDB CLI build or wheel, so there it needs a Linux
+jail or VM; a Docker host is the easier home for it.
+
+**What the server exposes.** A Quack server gives full SQL to anyone who has the token. This demo limits that:
+
+- The served session only has `living_room.duckdb` attached: candidates, first names, votes. Ages and
+  watch history are in the encrypted file, which the server never opens.
+- Right after `quack_serve()`, the session runs `SET enable_external_access = false` and
+  `SET lock_configuration = true`, so clients cannot read files on the host or reach the network.
+- Clients can still insert, update and delete votes. That is the point of the app, and the audit log
+  records every insert and update.
+
+Keep it on the home network. For relatives elsewhere use a VPN such as Tailscale or WireGuard and
+send them the VPN address. Do not forward the ports to the internet: it is plain HTTP with a shared token.
 
 ## The Google Sheet
 
@@ -128,19 +165,22 @@ For unattended runs set `GSHEET_KEY_FILE` to a service-account key.
 
 ## Things I learned building this
 
-- **The gsheets community extension has no DuckDB 2.0 build yet** (November 2026). The sheet scripts use a
-  DuckDB 1.5.6 binary for that one job and switch to 2.0 automatically once a build exists. `sql/sheet_gsheets.sql`
+- **The gsheets community extension has no DuckDB 2.0 build yet** (November 2026). The sheet scripts run a
+  DuckDB 1.5.6 CLI through `uvx` for that one job and switch to 2.0 automatically once a build exists.
+  Reading works on 2.0 today without the extension: the sheet is public, so step 1 reads it as CSV over HTTPS. `sql/sheet_gsheets.sql`
   is ready for the day `read_gsheet()` works inside the step 1 query.
 - **Concurrent writers can conflict.** Quack lets many clients write, but DuckDB uses optimistic concurrency:
   when two votes make the trigger update the same leaderboard row at the same instant, one client gets
-  `Conflict on update` and has to retry. Both the CLI voters and the browser page retry. With five voters
-  you usually see one to three retries per run.
+  `Conflict on update` and has to retry. Both the CLI voters and the browser page retry. With seven voters
+  you usually see two to four retries per run.
 - **Quack needs matching versions.** DuckDB-Wasm 1.5 could not talk to a 2.0 server (serialization error).
   The page pins `@duckdb/duckdb-wasm@1.33.1-dev124.0`, which ships DuckDB 2.0.1.
-- **The browser reaches Quack directly.** No proxy or CORS setup was needed on localhost. For phones on the
-  Wi-Fi the server has to listen on another interface, where Quack switches to HTTPS; put a reverse proxy with
-  a real certificate in front (see the [Quack security docs](https://duckdb.org/docs/2.0/quack/security.html)).
-  The demo token `xmas-2026` is fine for localhost only.
+- **The browser reaches Quack directly.** No proxy or CORS setup was needed, on localhost or across the LAN.
+  Off localhost Quack defaults to HTTPS with a self-signed certificate, which browsers reject, so `LAN=1`
+  turns TLS off on both ends. For anything beyond the home network put a reverse proxy with a real
+  certificate in front (see the [Quack security docs](https://duckdb.org/docs/2.0/quack/security.html)).
+- **Lock the server down after it starts.** `quack_serve()` needs file access to start (it looks for stored
+  secrets), so `enable_external_access = false` has to come right after it, not before.
 - **Triggers in 2.0 are statement-level first.** `AFTER … FOR EACH STATEMENT` with `REFERENCING NEW TABLE`
   works well and can run `MERGE`. `UPDATE … FOR EACH ROW`, `BEFORE … FOR EACH ROW` and
   `UPDATE OF column` with transition tables are not supported.
@@ -160,11 +200,11 @@ For unattended runs set `GSHEET_KEY_FILE` to a service-account key.
 | [Wikidata](https://www.wikidata.org/wiki/Q28026639) | "Christmas film" tag, Wikipedia article, age rating | CC0 |
 | [Wikimedia pageviews API](https://wikimedia.org/api/rest_v1/) | Daily pageviews 2025 (`seeds/wikipedia_pageviews.parquet`) | CC0 |
 | Wikipedia page summaries | Posters on the web page (hot-linked, mostly fair-use images) | Per image |
-| `seeds/family.csv`, `seeds/watched.csv` | The family | Made up |
+| `seeds/family.csv`, `seeds/watched.csv` | The family (also in the Google Sheet) | Made up |
 
 ## Not verified yet
 
-- **dbt v2**: the project in `dbt/` is written for the built-in DuckDB adapter but has only been run through the
-  plain-DuckDB fallback.
-- **Google Sheet push/pull**: needs a Google login, so `scripts/gsheet.sh` has not been run end to end.
-- **macOS**: the download paths exist, the run was only tested on Linux x86_64.
+- **Docker**: `Dockerfile` and `compose.yaml` are written but were not built or run (no Docker daemon on the dev machine).
+- **macOS**: uv has wheels for it, the run was only tested on Linux x86_64.
+- **dbt v2 (Fusion)**: the pipeline runs on dbt-core 1.12 with dbt-duckdb. The models are plain SQL and should run on
+  the v2 engine with its built-in DuckDB adapter, but that was not tried.

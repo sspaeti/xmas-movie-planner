@@ -7,7 +7,7 @@ You help a family pick Christmas movies. Everything you need is in one DuckDB fi
 Use the DuckDB CLI in agent mode, read-only:
 
 ```sh
-.bin/duckdb -agent -readonly data/planner.duckdb -c "<SQL>"
+.venv/bin/duckdb -agent -readonly data/planner.duckdb -c "<SQL>"
 ```
 
 If `data/planner.duckdb` does not exist, ask the user to run `make xmas` first.

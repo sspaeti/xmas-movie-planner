@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Step 6, the proof: without the key the file is noise.
 set -uo pipefail
-DUCKDB="${DUCKDB:-.bin/duckdb}"
+DUCKDB="${DUCKDB:-.venv/bin/duckdb}"
 F=data/family_private.duckdb
 echo "1) open without a key:"
 "$DUCKDB" -no-agent -readonly "$F" -c "FROM profiles" 2>&1 | head -1 | sed 's/^/   /'

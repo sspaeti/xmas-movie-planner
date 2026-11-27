@@ -4,7 +4,7 @@
 # Markdown tables with row counts and JSON errors, which costs far fewer tokens.
 # AGENTS.md tells the agent which table and function to use.
 set -euo pipefail
-DUCKDB="${DUCKDB:-.bin/duckdb}"
+DUCKDB="${DUCKDB:-.venv/bin/duckdb}"
 QUACK_URI="${QUACK_URI:-quack:localhost:9494}"
 QUACK_TOKEN="${QUACK_TOKEN:-xmas-2026}"
 
@@ -17,7 +17,7 @@ question='2 kids aged 6 and 9, max 100 minutes, not Home Alone again. What shoul
 echo "The question:  \"$question\""
 echo "What the agent runs, and what it gets back (duckdb -agent):"
 echo
-echo "  duckdb -agent -readonly data/planner.duckdb -c \"FROM rudolph_picks(kid_ages := [6, 9], max_minutes := 100, not_again := ['Home Alone'])\""
+echo "  .venv/bin/duckdb -agent -readonly data/planner.duckdb -c \"FROM rudolph_picks(kid_ages := [6, 9], max_minutes := 100, not_again := ['Home Alone'])\""
 echo
 "$DUCKDB" -agent -readonly data/planner.duckdb \
     -c "FROM rudolph_picks(kid_ages := [6, 9], max_minutes := 100, not_again := ['Home Alone']);" 2>&1

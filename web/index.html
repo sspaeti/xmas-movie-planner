@@ -95,7 +95,10 @@ async function boot() {
   conn = await db.connect();
 
   setStatus(`connecting to ${QUACK_URI}…`);
-  await query(`ATTACH '${esc(QUACK_URI)}' AS living_room (TOKEN '${esc(TOKEN)}')`, true);
+  // Quack defaults to HTTPS for anything that is not localhost. On the home network we serve plain HTTP.
+  const local = ['localhost', '127.0.0.1', ''].includes(location.hostname);
+  const ssl = local || location.protocol === 'https:' ? '' : ', DISABLE_SSL true';
+  await query(`ATTACH '${esc(QUACK_URI)}' AS living_room (TOKEN '${esc(TOKEN)}'${ssl})`, true);
   const [{ v }] = await query(`SELECT version() AS v`);
   setStatus(`DuckDB ${v} in this tab ⇄ ${QUACK_URI}`, 'ok');
 

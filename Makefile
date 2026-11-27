@@ -3,25 +3,27 @@
 #   make xmas        run all steps, start to finish
 #   make xmas-help   list every target
 #
-# Everything is pinned and local: DuckDB lands in .bin/, data in data/, nothing is installed globally.
+# Everything is pinned and local: `uv sync` puts the DuckDB CLI and dbt into .venv/, data lands in data/.
+# The only thing you need installed is uv (https://docs.astral.sh/uv/).
 
 SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := xmas-help
 
 # ---- settings (override on the command line or in the environment) --------------------------
-DUCKDB_VERSION ?= 2.0.1
-DUCKDB         ?= .bin/duckdb
+DUCKDB         ?= .venv/bin/duckdb
 SHEET_ID       ?= 1Dci8kYIFcTfX-QQ6yRR6MpAyxnLf751RxDgEq0jAxew
 SHEET          ?= auto
 XMAS_KEY       ?= ho-ho-ho-change-me
+LAN_HOST       ?=
 XMAS_YEAR      ?= $(shell date +%Y)
 QUACK_URI      ?= quack:localhost:9494
 QUACK_TOKEN    ?= xmas-2026
 WEB_PORT       ?= 8000
-DBT            ?= dbt
+DBT            ?= .venv/bin/dbt
+LAN            ?= 0
 
-export DUCKDB SHEET_ID SHEET QUACK_URI QUACK_TOKEN WEB_PORT DBT
+export DUCKDB SHEET_ID SHEET QUACK_URI QUACK_TOKEN WEB_PORT DBT LAN LAN_HOST
 
 SQL     = $(DUCKDB) -no-agent -bail data/planner.duckdb
 BANNER  = @printf '\n\033[1;33m━━ %s ━━\033[0m\n\033[2m%s\033[0m\n\n'
@@ -29,24 +31,19 @@ BANNER  = @printf '\n\033[1;33m━━ %s ━━\033[0m\n\033[2m%s\033[0m\n\n'
 # ---- the one command --------------------------------------------------------------------------
 .PHONY: xmas
 xmas: xmas-clean xmas-1 xmas-2 xmas-3 xmas-4 xmas-5 xmas-6 xmas-7 xmas-8 xmas-9 xmas-bonus ## Run all steps, start to finish
-	@printf '\n\033[1;32m🎄 Done.\033[0m The Movie Picker is live at http://localhost:$(WEB_PORT) (stop everything with: make xmas-stop)\n'
-	@printf '   Holiday schedule: out/schedule.csv\n\n'
+	@printf '\n\033[1;32m🎄 Done.\033[0m Holiday schedule: out/schedule.csv\n'
+	@scripts/web.sh start | sed 's/^/   /'
+	@printf '   Stop everything with: make xmas-stop\n\n'
 
 # ---- setup ------------------------------------------------------------------------------------
-$(DUCKDB):
-	@mkdir -p .bin
-	@case "$$(uname -s)-$$(uname -m)" in \
-	    Linux-x86_64)  asset=duckdb-cli-linux-amd64.tar.gz ;; \
-	    Linux-aarch64) asset=duckdb-cli-linux-arm64.tar.gz ;; \
-	    Darwin-*)      asset=duckdb-cli-osx-universal.tar.gz ;; \
-	    *) echo "Unsupported platform. Install DuckDB $(DUCKDB_VERSION) and run: make xmas DUCKDB=duckdb"; exit 1 ;; \
-	 esac; \
-	 echo "Downloading DuckDB $(DUCKDB_VERSION) ($$asset) into .bin/ ..."; \
-	 curl -fsSL "https://install.duckdb.org/v$(DUCKDB_VERSION)/$$asset" | tar -xz -C .bin duckdb
-	@$(DUCKDB) --version
+.venv/bin/duckdb: pyproject.toml
+	@command -v uv > /dev/null || { echo "uv is required: https://docs.astral.sh/uv/getting-started/installation/"; exit 1; }
+	@uv sync --quiet
+	@touch .venv/bin/duckdb
+	@.venv/bin/duckdb -no-agent --version
 
 .PHONY: xmas-setup
-xmas-setup: $(DUCKDB) ## Download the pinned DuckDB CLI into .bin/ and create the data folders
+xmas-setup: $(DUCKDB) ## Install the pinned DuckDB CLI and dbt into .venv/ with uv
 	@mkdir -p data out
 
 # ---- the nine capabilities --------------------------------------------------------------------
@@ -70,8 +67,8 @@ xmas-3: xmas-setup xmas-stop ## 3 Reactive: triggers keep a leaderboard and an a
 	 $(SQL) -cmd "SET VARIABLE sheet_id = '$(SHEET_ID)'" -f sql/sheet_$$mode.sql -f steps/3_reactive.sql
 
 .PHONY: xmas-4
-xmas-4: xmas-setup ## 4 Server: DuckDB serves over Quack, five clients vote at once
-	$(BANNER) "4 · SERVER · Living room server" "DuckDB serves the voting database over the Quack protocol. Five clients write at the same time."
+xmas-4: xmas-setup ## 4 Server: DuckDB serves over Quack, the whole family votes at once
+	$(BANNER) "4 · SERVER · Living room server" "DuckDB serves the voting database over the Quack protocol. Every family member writes at the same time."
 	@steps/4_server.sh
 
 .PHONY: xmas-5
@@ -92,8 +89,8 @@ xmas-6: xmas-setup ## 6 Secure: kids' profiles and watch history in an encrypted
 	@scripts/check_encryption.sh
 
 .PHONY: xmas-7
-xmas-7: xmas-setup ## 7 Pipeline: export to Parquet, dbt v2 builds the Christmas score
-	$(BANNER) "7 · PIPELINE · Nightly refresh" "Export to Parquet, then dbt builds and tests the Christmas score (plain-DuckDB fallback if dbt is missing)."
+xmas-7: xmas-setup ## 7 Pipeline: export to Parquet, dbt builds and tests the Christmas score
+	$(BANNER) "7 · PIPELINE · Nightly refresh" "Export to Parquet, then dbt builds and tests the Christmas score."
 	@steps/7_pipeline.sh
 
 .PHONY: xmas-8
@@ -129,10 +126,9 @@ xmas-pageviews: xmas-setup ## Refresh seeds/wikipedia_pageviews.parquet from the
 xmas-snapshot: xmas-setup ## Append today's IMDb ratings as a new DuckLake snapshot (run daily to collect real history)
 	@$(DUCKDB) -no-agent -bail -f sql/daily_snapshot.sql
 
-.PHONY: xmas-install-dbt
-xmas-install-dbt: ## Install dbt v2 (Fusion engine) into .tools/dbt; then run: make xmas-7 DBT=.tools/dbt/bin/dbt
-	curl -fsSL https://public.cdn.getdbt.com/fs/install/install.sh | sh -s -- --prefix "$$(pwd)/.tools/dbt"
-	@echo "Now run: make xmas-7 DBT=.tools/dbt/bin/dbt"
+.PHONY: xmas-lan
+xmas-lan: ## Run everything and open it to the home network, so the family can vote from their phones
+	@$(MAKE) --no-print-directory xmas LAN=1
 
 .PHONY: xmas-serve
 xmas-serve: xmas-setup ## Start the Quack server and the web page (after a full run)
@@ -145,7 +141,7 @@ xmas-stop: ## Stop the Quack server and the web page
 	@scripts/web.sh stop
 
 .PHONY: xmas-clean
-xmas-clean: xmas-stop ## Stop servers and delete all generated data (keeps .bin/ and seeds/)
+xmas-clean: xmas-stop ## Stop servers and delete all generated data (keeps .venv/ and seeds/)
 	@rm -rf data out dbt/target dbt/logs
 	@mkdir -p data out
 

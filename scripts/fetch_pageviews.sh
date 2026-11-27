@@ -6,7 +6,7 @@
 # fast and never hits a rate limit. Run `make xmas-pageviews` to refresh the snapshot.
 # DuckDB writes the URL list, curl fetches politely, DuckDB turns the JSON into Parquet.
 set -euo pipefail
-DUCKDB="${DUCKDB:-.bin/duckdb}"
+DUCKDB="${DUCKDB:-.venv/bin/duckdb}"
 YEAR="${PAGEVIEW_YEAR:-2025}"
 TOP_N="${PAGEVIEW_TOP_N:-40}"
 UA="${PAGEVIEW_USER_AGENT:-xmas-movie-planner/1.0 (DuckDB demo)}"

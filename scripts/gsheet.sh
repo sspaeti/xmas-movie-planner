@@ -7,28 +7,15 @@
 # For unattended runs set GSHEET_KEY_FILE to a service-account JSON key and share the sheet with it.
 #
 # The gsheets extension had no build for DuckDB 2.0 when this was written (Nov 2026), so this
-# script uses a DuckDB 1.5 binary for the sheet work and falls forward to 2.0 once a build exists.
+# script runs a DuckDB 1.5 CLI through uvx for the sheet work and switches to 2.0 once a build exists.
 set -euo pipefail
 : "${SHEET_ID:?SHEET_ID is not set}"
-DUCKDB="${DUCKDB:-.bin/duckdb}"
-OLD_VERSION=1.5.6
+DUCKDB="${DUCKDB:-.venv/bin/duckdb}"
+OLD_VERSION=1.5.6.post2
 
 pick_duckdb() {
-    if "$DUCKDB" -c "INSTALL gsheets FROM community; LOAD gsheets;" > /dev/null 2>&1; then echo "$DUCKDB"; return; fi
-    if command -v duckdb > /dev/null && duckdb --version | grep -q '^v1\.5'; then echo duckdb; return; fi
-    local bin=".bin/duckdb-$OLD_VERSION"
-    if [ ! -x "$bin" ]; then
-        case "$(uname -s)-$(uname -m)" in
-            Linux-x86_64)  asset=duckdb_cli-linux-amd64.zip ;;
-            Linux-aarch64) asset=duckdb_cli-linux-arm64.zip ;;
-            Darwin-*)      asset=duckdb_cli-osx-universal.zip ;;
-            *) echo "unsupported platform" >&2; exit 1 ;;
-        esac
-        echo "downloading DuckDB $OLD_VERSION for the gsheets extension..." >&2
-        curl -fsSL -o .bin/old.zip "https://github.com/duckdb/duckdb/releases/download/v$OLD_VERSION/$asset"
-        unzip -qo .bin/old.zip -d .bin/old && mv .bin/old/duckdb "$bin" && rm -rf .bin/old .bin/old.zip
-    fi
-    echo "$bin"
+    if "$DUCKDB" -no-agent -c "INSTALL gsheets FROM community; LOAD gsheets;" > /dev/null 2>&1; then echo "$DUCKDB"; return; fi
+    echo "uvx --quiet --from duckdb-cli==$OLD_VERSION duckdb"     # uv fetches the older CLI on the fly
 }
 G="$(pick_duckdb)"
 if [ -n "${GSHEET_KEY_FILE:-}" ]; then
@@ -41,7 +28,7 @@ case "${1:-}" in
 push)
     SCHEDULE=""
     [ -s out/schedule.csv ] && SCHEDULE="COPY (FROM read_csv('out/schedule.csv')) TO '$SHEET_ID' (FORMAT gsheet, sheet 'schedule', create_if_not_exists true);"
-    "$G" -bail -c "
+    $G -bail -c "
         INSTALL gsheets FROM community; LOAD gsheets; $SECRET
         COPY (FROM read_csv('seeds/family.csv'))  TO '$SHEET_ID' (FORMAT gsheet, sheet 'family',  create_if_not_exists true);
         COPY (FROM read_csv('seeds/watched.csv')) TO '$SHEET_ID' (FORMAT gsheet, sheet 'watched', create_if_not_exists true);
@@ -50,7 +37,7 @@ push)
     ;;
 pull)
     mkdir -p data/sheet
-    "$G" -bail -c "
+    $G -bail -c "
         INSTALL gsheets FROM community; LOAD gsheets; $SECRET
         COPY (FROM read_gsheet('$SHEET_ID', sheet = 'family'))  TO 'data/sheet/family.csv'  (HEADER);
         COPY (FROM read_gsheet('$SHEET_ID', sheet = 'watched')) TO 'data/sheet/watched.csv' (HEADER);"

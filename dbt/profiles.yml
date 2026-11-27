@@ -1,8 +1,8 @@
-# dbt v2 ships with a built-in DuckDB adapter: nothing else to install.
+# dbt-duckdb adapter: DuckDB is the warehouse, the file below is the whole database.
 xmas:
   target: dev
   outputs:
     dev:
       type: duckdb
-      path: ../data/marts.duckdb
+      path: data/marts.duckdb   # relative to where dbt is started (the repo root)
       threads: 4
