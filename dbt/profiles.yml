@@ -1,0 +1,8 @@
+# dbt v2 ships with a built-in DuckDB adapter: nothing else to install.
+xmas:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: ../data/marts.duckdb
+      threads: 4

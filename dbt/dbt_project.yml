@@ -1,0 +1,17 @@
+name: xmas_movie_planner
+version: "1.0.0"
+profile: xmas
+
+model-paths: ["models"]
+target-path: target
+
+vars:
+  # Folder with the Parquet files exported from the planner database (set by `make xmas-7`).
+  export_dir: ../data/export
+
+models:
+  xmas_movie_planner:
+    staging:
+      +materialized: view
+    marts:
+      +materialized: table

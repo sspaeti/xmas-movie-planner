@@ -1,0 +1,10 @@
+.bin/
+.tools/
+data/
+out/
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+*.duckdb
+*.duckdb.wal
+.env

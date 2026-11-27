@@ -1,0 +1,20 @@
+version: 2
+
+models:
+  - name: christmas_score
+    description: One row per movie with a transparent 0-100 Christmas score and a verdict.
+    columns:
+      - name: tconst
+        description: IMDb title id.
+        tests: [unique, not_null]
+      - name: christmas_score
+        tests: [not_null]
+      - name: verdict
+        tests:
+          - accepted_values:
+              values: ['Christmas movie', 'Christmas-adjacent', 'Not a Christmas movie']
+  - name: pageview_seasonality
+    description: December share of yearly Wikipedia pageviews per movie.
+    columns:
+      - name: tconst
+        tests: [unique, not_null]
