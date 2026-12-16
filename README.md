@@ -74,6 +74,7 @@ graph LR
     GS[Google Sheet] --> Q1
     CSV[suspects.csv] --> Q1
     Q1["1 · one query"] --> P[(planner.duckdb)]
+    CC["Fandango pages<br/>Common Crawl Parquet"] --> P
     GS --> ENC[("6 · family_private.duckdb<br/>encrypted")]
     PV[Wikipedia pageviews] --> L[("2 · DuckLake")]
     P --> L
