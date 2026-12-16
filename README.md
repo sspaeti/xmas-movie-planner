@@ -24,13 +24,13 @@ DuckDB Swiss army knife.
 |---|------|--------------|------------|------|
 | 1 | **Find all Christmas movies** | One query joins IMDb (gzipped TSV over HTTPS), Wikidata (SPARQL), the family's Google Sheet and a local CSV | Zero-Copy | [`steps/1_zero_copy.sql`](steps/1_zero_copy.sql) |
 | 2 | **Christmas fever** | A DuckLake with one commit per December day, then time travel: Dec 1 next to Dec 24 | Lakehouse | [`steps/2_lakehouse.sql`](steps/2_lakehouse.sql) |
-| 3 | **Family voting** | Triggers keep the leaderboard and write the audit log ("Papa voted for Die Hard again!") | Reactive | [`steps/3_reactive.sql`](steps/3_reactive.sql) |
+| 3 | **Family voting** | Triggers keep the leaderboard and write the audit log ("Papa voted for Die Hard again!"), with each event's details as `VARIANT` | Reactive | [`steps/3_reactive.sql`](steps/3_reactive.sql) |
 | 4 | **Living room server** | DuckDB serves over the Quack protocol, the whole family votes at the same time, each from their own DuckDB client | Server | [`steps/4_server.sh`](steps/4_server.sh) |
 | 5 | **Movie Picker page** | DuckDB-Wasm in the browser attaches to the Quack server, no backend in between | Interactive | [`web/index.html`](web/index.html) |
 | 6 | **Private watch history** | Kids' profiles and who watched what live in an AES-256 encrypted DuckDB file | Secure | [`steps/6_secure.sql`](steps/6_secure.sql) |
 | 7 | **Nightly refresh** | Export to Parquet, then dbt builds and tests a "Christmas score" per film | Pipeline | [`steps/7_pipeline.sh`](steps/7_pipeline.sh), [`dbt/`](dbt/) |
 | 8 | **Is Die Hard a Christmas movie?** | `SUMMARIZE` and `bar()` charts in the terminal settle it with data | Lightweight | [`steps/8_lightweight.sql`](steps/8_lightweight.sql) |
-| 9 | **Rudolph picks** | One table and one SQL function for an AI agent, in DuckDB's agent mode | Agent | [`steps/9_agent.sql`](steps/9_agent.sql), [`AGENTS.md`](AGENTS.md) |
+| 9 | **Rudolph picks** | One table and one SQL function for an AI agent, in DuckDB's agent mode, with a skill that tells the agent how to use them | Agent | [`steps/9_agent.sql`](steps/9_agent.sql), [`rudolph-picks` skill](.claude/skills/rudolph-picks/SKILL.md) |
 | 🎁 | **The holiday schedule** | Dec 24 to Jan 6 in one query: no repeats, mixed genres, short films on school nights | Lightweight | [`steps/10_bonus_schedule.sql`](steps/10_bonus_schedule.sql) |
 
 Run a single step with `make xmas-1` … `make xmas-9`, `make xmas-bonus`. `make xmas-help` lists everything.
@@ -79,7 +79,7 @@ graph LR
 |------|------|
 | `data/planner.duckdb` | Working database: the movie catalog, `movie_night`, `rudolph_picks()`, `schedule` |
 | `data/lake.ducklake` + `data/lake/` | DuckLake catalog and Parquet files (swap `DATA_PATH` for `s3://…` to move it to the cloud) |
-| `data/living_room.duckdb` | The voting app: candidates, votes, leaderboard, audit log, four triggers. Served over Quack |
+| `data/living_room.duckdb` | The voting app: candidates, votes, leaderboard, audit log (with a `VARIANT` payload), four triggers. Served over Quack |
 | `data/family_private.duckdb` | Encrypted: profiles (name, age, attention span) and watch history |
 | `data/marts.duckdb` | Built by dbt: `christmas_score`, `pageview_seasonality` |
 
@@ -106,6 +106,21 @@ plus the "suspects"); all other movies can reach 60 points at most.
 
 `pyproject.toml` pins `duckdb-cli==2.0.1` (the DuckDB command line client as a Python wheel), `duckdb==2.0.1`,
 `dbt-core` and `dbt-duckdb`. To use your own DuckDB instead: `make xmas DUCKDB=duckdb` (2.0.1 or newer).
+
+## Ask an agent
+
+Step 9 builds `movie_night` and `rudolph_picks()` for AI agents. The
+[`rudolph-picks` skill](.claude/skills/rudolph-picks/SKILL.md) tells an agent how to use them, and DuckDB's
+agent mode (`duckdb -agent`) returns compact Markdown tables instead of box drawings:
+
+```sh
+claude -p "Mia is 7 and watches with us. Max 100 minutes, not Home Alone again. What should we watch tonight?"
+```
+
+With the official [duckdb-skills](https://github.com/duckdb/duckdb-skills) plugin for Claude Code installed
+(`/plugin marketplace add duckdb/duckdb-skills`, then `/plugin install duckdb-skills@duckdb-skills`), the repo's
+[`.duckdb-skills/state.sql`](.duckdb-skills/state.sql) attaches the planner read-only, so
+`/duckdb-skills:query "what should Mia watch tonight?"` works right away.
 
 ## Share it with the family
 
@@ -181,6 +196,9 @@ For unattended runs set `GSHEET_KEY_FILE` to a service-account key.
   certificate in front (see the [Quack security docs](https://duckdb.org/docs/2.0/quack/security.html)).
 - **Lock the server down after it starts.** `quack_serve()` needs file access to start (it looks for stored
   secrets), so `enable_external_access = false` has to come right after it, not before.
+- **`VARIANT` fits an audit log.** A vote and a change of mind carry different fields. One `payload VARIANT`
+  column stores both (`{'stars': 5, ...}` and `{'old_stars': 5, 'new_stars': 2, ...}`), and `payload.stars`
+  reads a field directly. `variant_typeof(payload)` shows which shape each row has.
 - **Triggers in 2.0 are statement-level first.** `AFTER … FOR EACH STATEMENT` with `REFERENCING NEW TABLE`
   works well and can run `MERGE`. `UPDATE … FOR EACH ROW`, `BEFORE … FOR EACH ROW` and
   `UPDATE OF column` with transition tables are not supported.

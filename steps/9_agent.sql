@@ -20,7 +20,7 @@ COMMENT ON COLUMN movie_night.family_stars IS 'Sum of stars the family gave in t
 
 -- The tool the agent calls. All arguments are optional and named.
 CREATE OR REPLACE MACRO rudolph_picks(
-    kid_ages    := [6, 9],            -- ages of the kids watching; [] for a grown-up night
+    kid_ages    := [7],               -- ages of the kids watching (Mia is 7); [] for a grown-up night
     max_minutes := 100,               -- longest runtime the audience will sit through
     not_again   := ['Home Alone'],    -- titles nobody wants to see again
     min_score   := 60,                -- how Christmassy it has to be (0-100)

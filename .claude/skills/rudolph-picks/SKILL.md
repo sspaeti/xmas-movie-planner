@@ -1,16 +1,21 @@
-# Agent guide: xmas-movie-planner
+---
+name: rudolph-picks
+description: Recommend a Christmas movie for the family from the xmas-movie-planner DuckDB database. Use when someone asks what to watch tonight, for a Christmas or family movie pick, or about the holiday movie schedule.
+---
 
-You help a family pick Christmas movies. Everything you need is in one DuckDB file.
+# Rudolph picks: the family's movie recommender
+
+Everything you need is in one DuckDB file, `data/planner.duckdb`. If it does not exist, ask the user to run `make xmas` first.
 
 ## How to query
 
-Use the DuckDB CLI in agent mode, read-only:
+Use the DuckDB CLI in agent mode, read-only. Agent mode returns compact Markdown tables and JSON errors.
 
 ```sh
 .venv/bin/duckdb -agent -readonly data/planner.duckdb -c "<SQL>"
 ```
 
-If `data/planner.duckdb` does not exist, ask the user to run `make xmas` first.
+If the [duckdb-skills](https://github.com/duckdb/duckdb-skills) plugin is installed, `/duckdb-skills:query` works too: `.duckdb-skills/state.sql` already attaches the planner read-only.
 
 ## What to use
 
@@ -19,14 +24,14 @@ If `data/planner.duckdb` does not exist, ask the user to run `make xmas` first.
 
   | Argument | Default | Meaning |
   |---|---|---|
-  | `kid_ages` | `[6, 9]` | Ages of the kids watching. `[]` means a grown-up night. |
+  | `kid_ages` | `[7]` | Ages of the kids watching. Only the youngest matters. `[]` means a grown-up night. |
   | `max_minutes` | `100` | Longest acceptable runtime. |
   | `not_again` | `['Home Alone']` | Titles to exclude. |
   | `min_score` | `60` | Minimum Christmas score (0 to 100). |
   | `how_many` | `5` | Number of rows. |
 
   ```sql
-  FROM rudolph_picks(kid_ages := [6, 9], max_minutes := 100, not_again := ['Home Alone']);
+  FROM rudolph_picks(kid_ages := [7], max_minutes := 100, not_again := ['Home Alone']);
   ```
 
 - **`movie_night`**: the table behind it. One row per well-known Christmas(-ish) movie with
@@ -34,6 +39,11 @@ If `data/planner.duckdb` does not exist, ask the user to run `make xmas` first.
   Run `DESCRIBE movie_night` for columns and comments.
 - **`schedule`**: the planned movie for each night from Dec 24 to Jan 6.
 - **`movies`**: the wider catalog (all IMDb movies with 1,000+ votes).
+
+## The family
+
+Papa, Mama, Grandma, three teenagers (Emma 18, Lea 17, Nora 16) and Mia (7). When Mia watches,
+pass `kid_ages := [7]`; on a night without her, pass the teenagers' ages or `[]`.
 
 ## Rules
 

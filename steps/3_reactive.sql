@@ -2,6 +2,8 @@
 -- The living-room voting app is a plain DuckDB file with triggers (new in DuckDB 2.0).
 -- Every vote keeps the leaderboard up to date and lands in an audit log.
 -- No app code, no scheduler: the database reacts.
+-- The audit log stores each event's details as VARIANT: a vote and a change of mind
+-- carry different fields, and one column holds both without a fixed schema.
 ATTACH 'data/living_room.duckdb' AS home;
 USE home;
 
@@ -23,7 +25,14 @@ CREATE TABLE votes (
     voted_at TIMESTAMP DEFAULT now()
 );
 CREATE TABLE leaderboard (tconst VARCHAR PRIMARY KEY, title VARCHAR, votes INTEGER, stars INTEGER);
-CREATE TABLE vote_audit (logged_at TIMESTAMP, voter VARCHAR, title VARCHAR, action VARCHAR, note VARCHAR);
+CREATE TABLE vote_audit (
+    logged_at TIMESTAMP,
+    voter     VARCHAR,
+    title     VARCHAR,
+    action    VARCHAR,
+    note      VARCHAR,
+    payload   VARIANT    -- event details; the shape depends on the action
+);
 
 -- Trigger 1: every new vote updates the leaderboard (statement-level, sees all new rows at once).
 CREATE TRIGGER vote_updates_leaderboard
@@ -46,9 +55,11 @@ CREATE TRIGGER vote_is_audited
     FOR EACH STATEMENT
         INSERT INTO vote_audit
         SELECT now(), n.voter, c.title, 'voted ' || repeat('★', n.stars),
-               CASE WHEN (SELECT count(*) FROM votes v WHERE v.voter = n.voter AND v.tconst = n.tconst) > 1
-                    THEN n.voter || ' voted for ' || c.title || ' again!' END
-        FROM new_votes n JOIN candidates c USING (tconst);
+               CASE WHEN r.times > 1 THEN n.voter || ' voted for ' || c.title || ' again!' END,
+               {'event': 'vote', 'tconst': n.tconst, 'stars': n.stars, 'times_voted': r.times}::VARIANT
+        FROM new_votes n
+        JOIN candidates c USING (tconst)
+        JOIN LATERAL (SELECT count(*) AS times FROM votes v WHERE v.voter = n.voter AND v.tconst = n.tconst) r ON true;
 
 -- Trigger 3 + 4: changing your mind is allowed, but it is on the record.
 CREATE TRIGGER change_of_mind_is_audited
@@ -57,7 +68,9 @@ CREATE TRIGGER change_of_mind_is_audited
     FOR EACH STATEMENT
         INSERT INTO vote_audit
         SELECT now(), n.voter, c.title, 'changed mind',
-               repeat('★', o.stars) || ' -> ' || repeat('★', n.stars)
+               repeat('★', o.stars) || ' -> ' || repeat('★', n.stars),
+               {'event': 'change_of_mind', 'tconst': n.tconst, 'old_stars': o.stars, 'new_stars': n.stars,
+                'first_voted_at': o.voted_at}::VARIANT
         FROM old_votes o
         JOIN new_votes n ON o.voter = n.voter AND o.tconst = n.tconst AND o.voted_at = n.voted_at
         JOIN candidates c ON c.tconst = n.tconst;
@@ -81,7 +94,7 @@ FROM duckdb_triggers() ORDER BY trigger_name;
 -- Try it: three votes in one statement, one repeat vote, one change of mind.
 INSERT INTO votes (voter, tconst, stars)
     SELECT v.voter, c.tconst, v.stars
-    FROM (VALUES ('Papa', 'Die Hard', 5), ('Mama', 'The Holiday', 5), ('Grandma', 'It''s a Wonderful Life', 5)) v(voter, title, stars)
+    FROM (VALUES ('Papa', 'Die Hard', 5), ('Mama', 'When Harry Met Sally...', 5), ('Grandma', 'It''s a Wonderful Life', 5)) v(voter, title, stars)
     JOIN candidates c USING (title);
 INSERT INTO votes (voter, tconst, stars)
     SELECT 'Papa', tconst, 5 FROM candidates WHERE title = 'Die Hard';
@@ -90,3 +103,8 @@ UPDATE votes SET stars = 2 WHERE voter = 'Mama';
 -- We never touched these two tables ourselves:
 SELECT title, votes, stars FROM leaderboard ORDER BY stars DESC;
 SELECT strftime(logged_at, '%H:%M:%S') AS at, voter, title, action, note FROM vote_audit ORDER BY logged_at;
+
+-- One VARIANT column, two shapes. Query the fields directly, whatever the event was.
+SELECT voter, title, variant_typeof(payload) AS shape,
+       payload.stars::INT AS stars, payload.old_stars::INT AS old_stars, payload.new_stars::INT AS new_stars
+FROM vote_audit ORDER BY logged_at;
