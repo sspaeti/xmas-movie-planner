@@ -21,6 +21,7 @@ QUACK_URI      ?= quack:localhost:9494
 QUACK_TOKEN    ?= xmas-2026
 WEB_PORT       ?= 8000
 DBT            ?= .venv/bin/dbt
+CC_CRAWL       ?= CC-MAIN-2025-51
 LAN            ?= 0
 
 export DUCKDB SHEET_ID SHEET QUACK_URI QUACK_TOKEN WEB_PORT DBT LAN LAN_HOST
@@ -48,10 +49,11 @@ xmas-setup: $(DUCKDB) ## Install the pinned DuckDB CLI and dbt into .venv/ with 
 
 # ---- the nine capabilities --------------------------------------------------------------------
 .PHONY: xmas-1
-xmas-1: xmas-setup ## 1 Zero-Copy: one query joins IMDb, Wikidata, a Google Sheet and a CSV
-	$(BANNER) "1 · ZERO-COPY · Find all Christmas movies" "One query over IMDb (TSV.gz), Wikidata (SPARQL), a Google Sheet and a local CSV. It reads 240 MB over HTTPS, so give it up to a minute."
+xmas-1: xmas-setup ## 1 Zero-Copy: one query joins IMDb, Wikidata, a Google Sheet and a CSV, then Fandango pages from Common Crawl
+	$(BANNER) "1 · ZERO-COPY · Find all Christmas movies" "One query over IMDb (TSV.gz), Wikidata (SPARQL), a Google Sheet and a local CSV. Then which of them Fandango listed in December, from 270 GB of Common Crawl Parquet with async I/O. Give it up to a minute."
 	@mode=$$(scripts/sheet_mode.sh); echo "family sheet source: $$mode"; \
-	 $(SQL) -cmd "SET VARIABLE sheet_id = '$(SHEET_ID)'" -f sql/sheet_$$mode.sql -f steps/1_zero_copy.sql
+	 $(SQL) -cmd "SET VARIABLE sheet_id = '$(SHEET_ID)'" -cmd "SET VARIABLE cc_crawl = '$(CC_CRAWL)'" \
+	        -f sql/sheet_$$mode.sql -f steps/1_zero_copy.sql
 
 .PHONY: xmas-2
 xmas-2: xmas-setup ## 2 Lakehouse: DuckLake with one commit per December day, then time travel
@@ -127,8 +129,26 @@ xmas-snapshot: xmas-setup ## Append today's IMDb ratings as a new DuckLake snaps
 	@$(DUCKDB) -no-agent -bail -f sql/daily_snapshot.sql
 
 .PHONY: xmas-lan
-xmas-lan: ## Run everything and open it to the home network, so the family can vote from their phones
+xmas-lan: ## Run everything and open it to the home network; clears the demo votes so the family starts from zero
 	@$(MAKE) --no-print-directory xmas LAN=1
+	@scripts/reset_votes.sh | sed 's/^/   /'
+	@$(MAKE) --no-print-directory xmas-picks > /dev/null
+	@printf '   After the family voted, update Rudolph and the schedule: make xmas-picks\n\n'
+
+.PHONY: xmas-reset-votes
+xmas-reset-votes: ## Clear all votes on the running Quack server (the demo votes from steps 3 and 4 included)
+	@scripts/reset_votes.sh
+
+.PHONY: xmas-picks
+xmas-picks: xmas-9 xmas-bonus ## Rebuild Rudolph's picks and the holiday schedule from the current votes
+
+.PHONY: xmas-firewall-open
+xmas-firewall-open: ## Let phones on the home network through ufw (ports 8000 and 9494, local subnet only; sudo)
+	@scripts/firewall.sh open
+
+.PHONY: xmas-firewall-close
+xmas-firewall-close: ## Remove the ufw rules from xmas-firewall-open again (sudo)
+	@scripts/firewall.sh close
 
 .PHONY: xmas-serve
 xmas-serve: xmas-setup ## Start the Quack server and the web page (after a full run)

@@ -8,7 +8,7 @@ database, an encrypted store, a pipeline engine, a terminal analytics tool and a
 make xmas
 ```
 
-One command, about 30 seconds, no Docker, no cloud account, no API key. The only prerequisite is
+One command, under a minute, no Docker, no cloud account, no API key. The only prerequisite is
 [uv](https://docs.astral.sh/uv/): `uv sync` puts a pinned DuckDB 2.0.1 CLI and dbt into `.venv/`,
 everything else lands in `data/`.
 
@@ -22,7 +22,7 @@ DuckDB Swiss army knife.
 
 | # | Step | What happens | Capability | Code |
 |---|------|--------------|------------|------|
-| 1 | **Find all Christmas movies** | One query joins IMDb (gzipped TSV over HTTPS), Wikidata (SPARQL), the family's Google Sheet and a local CSV | Zero-Copy | [`steps/1_zero_copy.sql`](steps/1_zero_copy.sql) |
+| 1 | **Find all Christmas movies** | One query joins IMDb (gzipped TSV over HTTPS), Wikidata (SPARQL), the family's Google Sheet and a local CSV. Then: which of them did Fandango list for US tickets in December? Read from 270 GB of Common Crawl Parquet over HTTPS with async I/O | Zero-Copy | [`steps/1_zero_copy.sql`](steps/1_zero_copy.sql) |
 | 2 | **Christmas fever** | A DuckLake with one commit per December day, then time travel: Dec 1 next to Dec 24 | Lakehouse | [`steps/2_lakehouse.sql`](steps/2_lakehouse.sql) |
 | 3 | **Family voting** | Triggers keep the leaderboard and write the audit log ("Papa voted for Die Hard again!"), with each event's details as `VARIANT` | Reactive | [`steps/3_reactive.sql`](steps/3_reactive.sql) |
 | 4 | **Living room server** | DuckDB serves over the Quack protocol, the whole family votes at the same time, each from their own DuckDB client | Server | [`steps/4_server.sh`](steps/4_server.sh) |
@@ -34,6 +34,20 @@ DuckDB Swiss army knife.
 | 🎁 | **The holiday schedule** | Dec 24 to Jan 6 in one query: no repeats, mixed genres, short films on school nights | Lightweight | [`steps/10_bonus_schedule.sql`](steps/10_bonus_schedule.sql) |
 
 Run a single step with `make xmas-1` … `make xmas-9`, `make xmas-bonus`. `make xmas-help` lists everything.
+
+**In US theaters in December?** Step 1 also looks for our Christmas movies on Fandango (US cinema tickets) in
+[Common Crawl](https://commoncrawl.org/)'s December 2025 web crawl. Its index is 300 Parquet files (about
+270 GB) over HTTPS, sorted by URL, so DuckDB reads the footers, skips every row group without Fandango URLs and
+fetches the rest with async I/O. It takes about 5 seconds and finds 30 of our movies, among them the *Grinch*
+25th anniversary re-release. A Fandango page means the movie was listed for US tickets in December, not that
+every one was screened; re-releases are the real evidence. Change the crawl with `CC_CRAWL=…`.
+
+**Async I/O and this query.** Read-ahead barely matters here (2.5 s with it, 2.9 s with `SET read_ahead_depth = 0`),
+because DuckDB skips almost all of the 270 GB and only a few requests are left to overlap. On a full scan it
+does: one column of 90 million [Overture Maps](https://docs.overturemaps.org/) places on S3 (about 8,000 row
+groups) took 32 to 43 s with read-ahead and 84 to 96 s without, 2.2x to 2.6x faster. Without read-ahead, each
+worker thread asks for its row group and then waits; with it, a pool of async threads keeps the next requests in
+flight while the workers decode. See [Asynchronous I/O in DuckDB](https://duckdb.org/2026/07/31/asynchronous-io).
 
 ## What you get
 
@@ -109,7 +123,9 @@ plus the "suspects"); all other movies can reach 60 points at most.
 
 ## Ask an agent
 
-Step 9 builds `movie_night` and `rudolph_picks()` for AI agents. The
+Step 9 builds `movie_night` and `rudolph_picks()` for AI agents. The ranking puts family votes first, then
+the Christmas score and rating, and gives movies that Fandango listed in December a small push (a re-release a
+bit more), so the Fandango check from step 1 feeds into the pick. The
 [`rudolph-picks` skill](.claude/skills/rudolph-picks/SKILL.md) tells an agent how to use them, and DuckDB's
 agent mode (`duckdb -agent`) returns compact Markdown tables instead of box drawings:
 
@@ -127,12 +143,35 @@ With the official [duckdb-skills](https://github.com/duckdb/duckdb-skills) plugi
 By default everything listens on `localhost`. To let phones and tablets on the home network vote:
 
 ```sh
-make xmas-lan        # same as: make xmas LAN=1
+make xmas-lan
 # For the family: http://192.168.1.200:8000/?token=xmas-2026
+#   Mia      http://192.168.1.200:8000/?token=xmas-2026&person=mia
+#   Papa     http://192.168.1.200:8000/?token=xmas-2026&person=papa
+#   ...
 ```
+
+Send each person their own link: `&person=…` selects their name on the page (and the phone remembers it).
+
+`make xmas-lan` runs everything like `make xmas`, with `LAN=1`, and then **clears the demo votes**: steps 3 and 4
+cast example votes to show the triggers and seven concurrent writers, and your family should start from zero.
+After everyone voted, run `make xmas-picks` so Rudolph and the holiday schedule use the real votes.
+`make xmas-reset-votes` clears the votes again at any time. The Google Sheet only provides the family's names and
+the "already watched" list, never votes.
 
 `LAN=1` makes the Quack server listen on all interfaces over plain HTTP and the page attach with
 `DISABLE_SSL true`. Set your own `QUACK_TOKEN=…`; it travels in the link.
+
+**Phones only see a loading page?** A firewall blocks them. Many Linux desktops (Ubuntu, Omarchy and others)
+turn on `ufw` with "deny incoming", and `make xmas-lan` prints a warning when that is the case. Open the two ports
+for your home network only, and close them again after the holidays:
+
+```sh
+make xmas-firewall-open    # sudo ufw allow from <your subnet, e.g. 192.168.1.0/24> to ports 8000 and 9494
+make xmas-firewall-close   # removes exactly those two rules
+```
+
+Both ports are needed: 8000 serves the page, and the page then talks to the Quack server on 9494 from the phone.
+The rules apply to your local subnet only, so nothing becomes reachable from the internet.
 
 **On a home server or NAS** (Unraid, UGREEN, Synology, anything with Docker):
 
@@ -209,6 +248,13 @@ For unattended runs set `GSHEET_KEY_FILE` to a service-account key.
   day's IMDb ratings as a new snapshot.
 - **The Wikimedia pageviews API rate-limits hard.** `make xmas` therefore uses a committed Parquet snapshot
   (43 KB). `make xmas-pageviews` refreshes it and takes about five minutes.
+- **Async I/O needs a host that takes many requests.** It only applies to Parquet and uncompressed CSV, so the
+  gzipped IMDb files do not benefit. I first tried the Wikipedia Parquet dataset on Hugging Face: anonymous
+  clients get 3,000 requests per five minutes, and read-ahead hit HTTP 429 halfway through. Overture Maps on
+  public S3 and Common Crawl over HTTPS need no account and have no such limit.
+- **There is no open data on what US theaters show.** Showtimes are sold by Gracenote and others, and the only
+  daily box office dataset is scraped and stopped in January 2025. Fandango pages in Common Crawl are the
+  closest open signal.
 
 ## Data sources and licenses
 
@@ -217,6 +263,7 @@ For unattended runs set `GSHEET_KEY_FILE` to a service-account key.
 | [IMDb non-commercial datasets](https://developer.imdb.com/non-commercial-datasets/) | Titles, runtime, genres, ratings | Personal and non-commercial use only. Read live, never redistributed here |
 | [Wikidata](https://www.wikidata.org/wiki/Q28026639) | "Christmas film" tag, Wikipedia article, age rating | CC0 |
 | [Wikimedia pageviews API](https://wikimedia.org/api/rest_v1/) | Daily pageviews 2025 (`seeds/wikipedia_pageviews.parquet`) | CC0 |
+| [Common Crawl](https://commoncrawl.org/) columnar index, CC-MAIN-2025-51 | Fandango URLs crawled in December 2025 (only URLs, no page content) | [Terms of use](https://commoncrawl.org/terms-of-use) |
 | Wikipedia page summaries | Posters on the web page (hot-linked, mostly fair-use images) | Per image |
 | `seeds/family.csv`, `seeds/watched.csv` | The family (also in the Google Sheet) | Made up |
 

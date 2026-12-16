@@ -18,7 +18,16 @@ start)
         ip=$( (ip -4 route get 1.1.1.1 2>/dev/null || true) | awk '{for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1)}')
         [ -n "$ip" ] || ip=$( (hostname -I 2>/dev/null || true) | awk '{print $1}')
         ip=${LAN_HOST:-${ip:-<this-machine-ip>}}
-        echo "For the family: http://$ip:$WEB_PORT/?token=${QUACK_TOKEN:-xmas-2026}"
+        link="http://$ip:$WEB_PORT/?token=${QUACK_TOKEN:-xmas-2026}"
+        echo "For the family: $link"
+        # One link per person, with the name already selected (&person=...). Names come from the server.
+        names=$("${DUCKDB:-.venv/bin/duckdb}" -no-agent -noheader -list -c "
+            FROM quack_query('${QUACK_URI:-quack:localhost:9494}', 'SELECT name FROM voters ORDER BY name',
+                             token = '${QUACK_TOKEN:-xmas-2026}');" 2>/dev/null || true)
+        for name in $names; do
+            printf '  %-8s %s&person=%s\n' "$name" "$link" "$(echo "$name" | tr '[:upper:]' '[:lower:]')"
+        done
+        scripts/firewall.sh check
     fi
     ;;
 stop)

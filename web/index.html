@@ -104,7 +104,10 @@ async function boot() {
 
   const voters = await query(`SELECT name FROM living_room.voters ORDER BY name`);
   $('voter').innerHTML = voters.map((r) => `<option>${html(r.name)}</option>`).join('');
-  $('voter').value = localStorage.getItem('voter') || voters[0]?.name;
+  // ?person=papa preselects the name (case-insensitive) and remembers it on this phone.
+  const person = voters.find((r) => r.name.toLowerCase() === (params.get('person') || '').toLowerCase())?.name;
+  if (person) localStorage.setItem('voter', person);
+  $('voter').value = person || localStorage.getItem('voter') || voters[0]?.name;
   $('voter').onchange = () => { localStorage.setItem('voter', $('voter').value); refresh(); };
 
   await renderMovies();

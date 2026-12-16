@@ -82,3 +82,52 @@ SELECT title, year, runtime_minutes AS min, rating, votes, mpa_rating AS mpa, al
 FROM christmas_movies
 ORDER BY votes DESC
 LIMIT 12;
+
+-- In US theaters in December? Fandango (US cinema tickets) pages in Common Crawl's December web crawl.
+-- The crawl index is 300 Parquet files (~270 GB) over HTTPS, sorted by URL. DuckDB reads the footers,
+-- skips every row group without Fandango URLs, and fetches the rest with async I/O (new in DuckDB 2.0).
+-- A Fandango page means "listed for US tickets in December", not proof of a screening; re-releases are.
+SET VARIABLE cc_files = (
+    SELECT list('https://data.commoncrawl.org/' || column0)
+    FROM read_csv('https://data.commoncrawl.org/crawl-data/' || getvariable('cc_crawl') || '/cc-index-table.paths.gz',
+                  header = false, columns = {'column0': 'VARCHAR'})
+    WHERE column0 LIKE '%/subset=warc/%'
+);
+SET force_download = false;   -- back to range requests (the SPARQL endpoint above needed full downloads)
+CREATE OR REPLACE TEMPORARY TABLE fandango_pages AS
+    SELECT url, fetch_time,
+           -- fandango.com/die-hard-1988-17363/movie-overview -> die-hard-1988
+           regexp_replace(regexp_extract(url, 'fandango\.com/([^/?]+)/', 1), '-[0-9]+$', '') AS slug
+    FROM read_parquet(getvariable('cc_files'))
+    WHERE url_surtkey >= 'com,fandango)/' AND url_surtkey < 'com,fandango)0'
+      AND fetch_status = 200
+      AND regexp_matches(url, 'fandango\.com/[^/]+-[0-9]+/(movie-overview|cast-and-crew|movie-reviews|photos)');
+
+CREATE OR REPLACE TABLE in_us_theaters AS
+WITH christmas AS (
+    SELECT tconst, title, year, votes,
+           trim(regexp_replace(regexp_replace(lower(title), '[''’]', '', 'g'), '[^a-z0-9]+', '-', 'g'), '-') AS slug
+    FROM movies WHERE is_wikidata_christmas OR suspect_group IS NOT NULL
+),
+christmas_unique AS (   -- a slug without a year only counts if just one of our movies has that title
+    SELECT *, count(*) OVER (PARTITION BY slug) = 1 AS slug_is_unique FROM christmas
+)
+SELECT c.tconst, c.title, c.year, c.votes,
+       bool_or(regexp_matches(f.slug, 'anniversary|re-release|remaster')) AS re_release,
+       min(f.fetch_time)::DATE AS crawled_on
+FROM christmas_unique c
+JOIN fandango_pages f
+  ON f.slug = c.slug || '-' || c.year
+  OR f.slug LIKE '%' || c.slug || '-' || c.year || '-%'
+  OR (f.slug = c.slug AND c.slug_is_unique)
+GROUP BY ALL;
+
+SELECT count(DISTINCT f.slug) AS fandango_movie_pages,
+       min(f.fetch_time)::DATE AS crawled_from, max(f.fetch_time)::DATE AS crawled_to,
+       (SELECT count(*) FROM in_us_theaters) AS our_christmas_movies_listed
+FROM fandango_pages f;
+
+SELECT title, year, re_release, crawled_on
+FROM in_us_theaters
+ORDER BY re_release DESC, votes DESC
+LIMIT 8;

@@ -35,7 +35,8 @@ If the [duckdb-skills](https://github.com/duckdb/duckdb-skills) plugin is instal
   ```
 
 - **`movie_night`**: the table behind it. One row per well-known Christmas(-ish) movie with
-  IMDb facts, `christmas_score`, `verdict`, `already_watched`, `family_votes`, `family_stars`.
+  IMDb facts, `christmas_score`, `verdict`, `already_watched`, `family_votes`, `family_stars`,
+  `in_us_theaters` (`re-release`, `listed` or NULL: Fandango listed it for US tickets in December 2025).
   Run `DESCRIBE movie_night` for columns and comments.
 - **`schedule`**: the planned movie for each night from Dec 24 to Jan 6.
 - **`movies`**: the wider catalog (all IMDb movies with 1,000+ votes).
@@ -51,4 +52,6 @@ pass `kid_ages := [7]`; on a night without her, pass the teenagers' ages or `[]`
 - Movies with `already_watched = true` were seen last year. Do not recommend them unless asked.
 - `mpa_rating` is often NULL. Then fall back on genres (Family, Animation) and say that you did.
 - Do not open `data/family_private.duckdb`. It is encrypted and holds personal data.
+- If a pick has `in_us_theaters = 're-release'`, mention that it is back in theaters and the family could
+  watch it at the cinema. `listed` only means Fandango had a page for it in December, so say "may be showing" at most.
 - Answer with the pick, the runtime and one sentence on why it fits.

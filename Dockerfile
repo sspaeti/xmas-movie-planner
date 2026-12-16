@@ -15,4 +15,4 @@ COPY . .
 ENV LAN=1
 EXPOSE 8000 9494
 # `make xmas` runs all steps and leaves both servers running; tail keeps the container alive.
-CMD ["sh", "-c", "make xmas LAN=1 && tail -f data/server.log data/web.log"]
+CMD ["sh", "-c", "make xmas-lan && tail -f data/server.log data/web.log"]
