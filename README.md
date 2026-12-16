@@ -181,8 +181,9 @@ LAN_HOST=192.168.1.50 QUACK_TOKEN=pick-your-own docker compose up -d --build
 docker compose logs -f     # prints the link once all steps ran
 ```
 
-The container runs `make xmas LAN=1` on start and then keeps the page (port 8000) and the Quack
-server (port 9494) up. FreeBSD has no official DuckDB CLI build or wheel, so there it needs a Linux
+The container runs `make xmas-lan` on its first start (clean build, demo votes cleared) and keeps
+family votes across restarts in a named volume (`docker compose down -v` or `make xmas-reset-votes`
+resets them manually). It leaves the page (port 8000) and the Quack server (port 9494) up. FreeBSD has no official DuckDB CLI build or wheel, so there it needs a Linux
 jail or VM; a Docker host is the easier home for it.
 
 **What the server exposes.** A Quack server gives full SQL to anyone who has the token. This demo limits that:

@@ -47,7 +47,7 @@ WITH dec01 AS (
 SELECT title,
        dec01.views                                  AS views_on_dec_1,
        views_dec24                                  AS views_on_dec_24,
-       round(views_dec24 / dec01.views, 1) || 'x'   AS fever,
+       round(views_dec24 / nullif(dec01.views, 0), 1) || 'x'   AS fever,
        bar(views_dec24, 0, (SELECT max(views_dec24) FROM dec24), 30) AS christmas_eve
 FROM dec24 JOIN dec01 USING (title)
 ORDER BY views_dec24 DESC

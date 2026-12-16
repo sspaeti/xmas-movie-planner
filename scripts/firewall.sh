@@ -21,7 +21,12 @@ subnet() {
 case "${1:-check}" in
 check)
     ufw_active || exit 0
-    if ! port_open "$WEB_PORT" || ! port_open "$QUACK_PORT"; then
+    if [ ! -r "$RULES" ]; then
+        echo
+        echo "ℹ  ufw is active ($RULES is not readable without sudo). If phones only see a loading page,"
+        echo "   open ports $WEB_PORT and $QUACK_PORT for your home network:  make xmas-firewall-open"
+        echo "   Close them again after the holidays:                         make xmas-firewall-close"
+    elif ! port_open "$WEB_PORT" || ! port_open "$QUACK_PORT"; then
         echo
         echo "⚠  The ufw firewall blocks phones from reaching ports $WEB_PORT and $QUACK_PORT."
         echo "   Open them for your home network only:  make xmas-firewall-open"

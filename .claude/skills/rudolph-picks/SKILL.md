@@ -43,8 +43,7 @@ If the [duckdb-skills](https://github.com/duckdb/duckdb-skills) plugin is instal
 
 ## The family
 
-Papa, Mama, Grandma, three teenagers (Emma 18, Lea 17, Nora 16) and Mia (7). When Mia watches,
-pass `kid_ages := [7]`; on a night without her, pass the teenagers' ages or `[]`.
+The default example family is Papa, Mama, Grandma, three teenagers (Emma 18, Lea 17, Nora 16) and Mia (7). Always use the ages mentioned in the user's question first; when Mia watches, pass `kid_ages := [7]`, and on a grown-up night pass `[]`.
 
 ## Rules
 

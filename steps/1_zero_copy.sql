@@ -1,5 +1,5 @@
 -- Step 1: ZERO-COPY
--- One query joins four sources that live in four different places and formats:
+-- One query joins five inputs across four different places and formats:
 --   1. IMDb title basics   gzipped TSV over HTTPS (about 230 MB, 12M titles)
 --   2. IMDb ratings        gzipped TSV over HTTPS
 --   3. Wikidata            SPARQL endpoint returning CSV: every film tagged "Christmas film"

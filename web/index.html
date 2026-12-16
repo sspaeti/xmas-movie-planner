@@ -142,8 +142,10 @@ async function loadPoster(el) {
   if (src === null) {
     try {
       const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${el.dataset.wiki}`);
-      src = res.ok ? ((await res.json()).thumbnail?.source ?? '') : '';
-      localStorage.setItem(key, src);
+      if (res.ok) {
+        src = (await res.json()).thumbnail?.source ?? '';
+        localStorage.setItem(key, src);
+      } else { src = ''; }
     } catch { src = ''; }
   }
   if (src) { el.style.backgroundImage = `url("${src}")`; el.textContent = ''; }

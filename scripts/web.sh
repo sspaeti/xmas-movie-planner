@@ -24,9 +24,10 @@ start)
         names=$("${DUCKDB:-.venv/bin/duckdb}" -no-agent -noheader -list -c "
             FROM quack_query('${QUACK_URI:-quack:localhost:9494}', 'SELECT name FROM voters ORDER BY name',
                              token = '${QUACK_TOKEN:-xmas-2026}');" 2>/dev/null || true)
-        for name in $names; do
-            printf '  %-8s %s&person=%s\n' "$name" "$link" "$(echo "$name" | tr '[:upper:]' '[:lower:]')"
-        done
+        while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            printf '  %-8s %s&person=%s\n' "$name" "$link" "$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')"
+        done <<< "$names"
         scripts/firewall.sh check
     fi
     ;;

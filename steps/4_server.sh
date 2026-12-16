@@ -17,24 +17,27 @@ voters=$("$DUCKDB" -no-agent -noheader -list -c "
 
 # Each voter is a separate DuckDB process that casts five votes in one statement.
 vote() {
+    local voter="$1"
+    local sql_voter="${voter//\'/\'\'}"
+    local safe_name="${voter//[^A-Za-z0-9_-]/_}"
     # DuckDB uses optimistic concurrency: if two voters make the trigger update the same
     # leaderboard row in the same instant, one gets "Conflict on update" and simply retries.
     for attempt in 1 2 3 4 5 6 7 8 9 10; do
         if "$DUCKDB" -no-agent -bail -c "
             ATTACH '$QUACK_URI' AS living_room (TOKEN '$QUACK_TOKEN');
             INSERT INTO living_room.votes (voter, tconst, stars)
-                SELECT '$1', tconst, 3 + (hash(tconst || '$1') % 3)::INT
+                SELECT '$sql_voter', tconst, 3 + (hash(tconst || '$sql_voter') % 3)::INT
                 FROM living_room.candidates
-                ORDER BY hash(tconst || '$1') LIMIT 5;" > "data/vote_$1.log" 2>&1; then
-            [ "$attempt" -gt 1 ] && echo "  $1 voted (after $((attempt - 1)) write conflict(s), retried)"
+                ORDER BY hash(tconst || '$sql_voter') LIMIT 5;" > "data/vote_${safe_name}.log" 2>&1; then
+            [ "$attempt" -gt 1 ] && echo "  $voter voted (after $((attempt - 1)) write conflict(s), retried)"
             return 0
         fi
         sleep "0.$((RANDOM % 9 + 1))"
     done
-    echo "  $1: vote failed, see data/vote_$1.log"
+    echo "  $voter: vote failed, see data/vote_${safe_name}.log"
 }
-echo "$(echo "$voters" | wc -l) voters, each with their own DuckDB client, all at once..."
-for name in $voters; do vote "$name" & done
+echo "$(printf '%s\n' "$voters" | grep -c .) voters, each with their own DuckDB client, all at once..."
+while IFS= read -r name; do [ -n "$name" ] && vote "$name" & done <<< "$voters"
 wait
 
 # One more client reads the result. CONNECT routes the whole session to the server.

@@ -23,7 +23,7 @@ WITH nights AS (
     FROM generate_series(getvariable('first_night'), getvariable('first_night') + 13, INTERVAL 1 DAY) t(d)
 ),
 pool AS (  -- feature films the kids may watch; holiday bedtime allows 30 extra minutes
-    SELECT *, genres[1] AS main_genre
+    SELECT *, split_part(genres, ',', 1) AS main_genre
     FROM rudolph_picks(kid_ages := getvariable('kid_ages'), max_minutes := getvariable('kid_minutes') + 30,
                        not_again := [], how_many := 200)
     WHERE minutes >= 70 AND rating >= 6.3

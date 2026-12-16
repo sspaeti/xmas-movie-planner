@@ -14,5 +14,6 @@ COPY . .
 
 ENV LAN=1
 EXPOSE 8000 9494
-# `make xmas` runs all steps and leaves both servers running; tail keeps the container alive.
-CMD ["sh", "-c", "make xmas-lan && tail -f data/server.log data/web.log"]
+# First start runs `make xmas-lan` (clean build + clears demo votes so the family starts from zero).
+# Subsequent restarts keep existing family votes and just bring both servers back up.
+CMD ["sh", "-c", "if [ ! -f data/living_room.duckdb ]; then make xmas-lan; else make xmas-serve; fi && tail -f data/server.log data/web.log"]
